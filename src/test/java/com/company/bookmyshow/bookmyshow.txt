@@ -1,0 +1,471 @@
+DB Schema of Ticket booking BookMyShow
+
+Requirements:
+* You start with looking for movies in a city.
+* You see list of theatres and movies running in that city.
+	* If you select theatre first, then you see list of movies running in that theatre, then you select
+	the movie.
+	* If you select movie first, then you see list of theatres in which that movie is running, then you select the theatre.
+* You have selected both the movie and the theatre.
+* You see the list of shows. Date/time. Next few days.
+* You select a show
+* You see a seat layout. From there you select a seat you want to book.
+* You make the payment
+* You get the booking confirmation.
+
+
+* Concurrency handling - 2 people looking for same seat, only one should get it.
+* Different types of seats diamond, gold, platinum
+
+country
+	- id
+	- name
+
+city
+	- id
+	- name
+	- pincode
+	- country_id
+	<other metadata about city>
+selecy * from city;
+
+movie
+	- id - PK
+	- name
+	- genre
+	- theatre_id / List<theatre_id>/many-many create a join table
+	- rating
+
+Question: Why theatreId should not be in movie table
+and why there should be a join table between movie and theatres?
+There is no identifier for animal movie
+
+
+op1:
+m1 Animal PvrSaket
+m1 Animal PvrNoida
+Problems
+* Too much redundancy
+* Constraints are lost. Safety guarantees are lost.
+Lack of consistency: Its our application logic that each movie should have single id.
+Consistency is enforced by application at runtime through constraints. Database is dump.
+We say that Animal movie cant have 2 movie ids.
+
+What is consistency is defined by application logic
+But how to maintain consistency is enforced by putting right constraints.
+We should not try to maintain consistency through application logic
+as we as developers can make mistakes.
+
+
+PK  General Column
+id, movieId, name, theatre_id
+1 	m1	 	Animal	 PvrSaket
+2 	m1 		Animal	 PvrNoida
+3 	m1 		Animal	 BigCinemas
+4 	m2 		Animal	 BigCinemas
+
+selecy * from movie m
+	JOIN theatre t ON t.id=m.theatre_id
+	JOIN city c ON c.id=theatre_city_id
+where c.id=DELHI group by m.movieId;
+
+op2:
+id,  name, theatre_ids
+1	Animal	 PvrSaket, PvrNoida, BigCinemas
+
+* We need database that supports querying entries in list.
+Relational db does not do that.
+*
+
+What if I have to add Animal movie in PvrBangalore theatre
+How would you do it?
+* UPDATE movies append theatre - not possible
+* Select current, concat the new one, then update.
+Costly operation
+
+If I have to search what all movies are running in big cinemas, thats a big problem?
+Insertion and search becomes expensive if we store list of theatre ids as a column
+Search
+* Select, split and the search - code
+* run a like query(substring search query).
+
+Relationships of database: 3 kinds of relations
+- 1:1
+	- user : user payments settings
+	- movie, movie_metadata
+	- relation column - can exist in either table
+	- movie
+		- id
+		- name
+		- movie_metadata_id
+	- movie_metadata
+		- id
+		- movie_id
+		- genre
+		- cast
+		- director
+- 1:many/many:1
+	- city to theatre. City will have many theatres. So theatre table will have city_id
+	- country has many cities. So city table will have country id.
+	- relation column - can exist in many table
+- many-many
+	- t1-t2
+	- movie to theatre
+	- in between table - relation table - relTable
+	- t1 - relTable 1:many
+	- reltable - t2 1:many
+
+movie
+	- id
+	- name
+
+movie_city
+	- id
+	- city_id
+
+movie_theatres/show
+	- id
+	- movie_id
+	- theatre_id
+	- show_start_time
+
+theatre
+	- id
+	- name
+	- city_id
+
+
+m1 t2
+
+
+t1 city1
+t2 city2
+
+movie
+m1 Animal ...
+
+
+theatre
+t1 PVRSaket
+t2 BigCinemas
+
+movie_theatres
+m1 t1
+m1 t2
+m1 t1
+
+c1, m1, t1 -> show shows for this combination
+show
+	- id
+	- theatre_id
+	- movie_id
+	- show_start_time
+
+theatre_physical_seats
+	- id
+	- seat_num
+	- theatre_id
+
+show_seats
+	- theatre_physical_seat_id
+	- show_id
+	- status //FREE/BOOKED
+
+booking op1
+	* insert a new row in the show_seats table during booking
+	* cancel will lead to delete/update of status.
+
+booking op2
+	* insert all rows of seats in the show_seats table in advance. Update status during booking.
+	* cancel will lead to update of status.
+In booking op2, we can directly refer show_seats table for FREE seats
+
+
+Concurrency:
+booking op1
+	* insert a new row in the show_seats table during booking
+	* cancel will lead to delete/update of status.
+
+d -> s1
+u -> s1
+
+insert into show_seats values(d, s1, ps1)
+insert into show_seats values(u, s1, ps1)
+
+show_seats
+	- theatre_physical_seat_id
+	- show_id
+	- status
+	- booked_by
+booking
+	- id
+	- status
+- no rows
+- unique -> show_id, ps_id
+	divyansh, s1, ps1, cancelled
+	udit, s1, ps1, booked
+
+```java
+// concurrency problem if 2 threads reach if condition on same time.
+public void () {
+	currentBooking = //Select from show_seats where show_id=s1, ps_id=ps1 and status!=booked
+	if (currentBooking != null) {
+		throw AlreadyBookedException();
+	}
+	insert into show_seats(s, ps1, user, booked)
+}
+
+// ALlow only one thread to enter into this method at a time.
+synchronized public void () {
+	currentBooking = //Select from show_seats where show_id=s1, ps_id=ps1 and status!=booked
+	if (currentBooking != null) {
+		throw AlreadyBookedException();
+	}
+	insert into show_seats(s, ps1, user, booked)
+}
+// Works only of fleet has a single server.
+// Performance overhead - people who are booking unrelated seats will also have to wait.
+
+public void () {
+	synchronized(user1, s1, ps1) {
+		currentBooking = //Select from show_seats where user_id = u1, show_id=s1, ps_id=ps1 and status!=booked
+		if (currentBooking != null) {
+			throw AlreadyBookedException();
+		}
+		insert into show_seats(s, ps1, user, booked)
+	}
+}
+// Handled concurrency on single server. But application would be running on multiple servers.
+
+// Storing custom locks in DB.
+public void () {
+	lockService.lock(s1, ps1) {
+		currentBooking = //Select from show_seats where show_id=s1, ps_id=ps1 and status!=booked
+		if (currentBooking != null) {
+			throw AlreadyBookedException();
+		}
+		insert into show_seats(s, ps1, user, booked)
+	}
+}
+// Overhead of maintaining another service.
+
+// Hashing: Same show and same seat request always go to the same server.
+	// Complexity in implementation.
+	// Addtion/removal of servers needs to be handled.
+	// Scalability; Hot partition problem.
+
+// Kafka/Queue in between.
+
+```
+
+
+--------------------------------------------------
+
+- seats: divyansh, s1, ps1, booked
+- booking: b1, divyansh, confirmed
+
+- seats: null, s1, ps1, free
+- booking: b1, divyansh, cancelled
+
+show_seats
+	- theatre_physical_seat_id
+	- show_id
+	- status
+	- booked_by
+
+```java
+public void book(s1, ps1) {
+	freeSeat = //Select from show_seats where show_id=s1, ps_id=ps1 and status=free
+	if (freeSeat == null) {
+		throw NotAvailable();
+	}
+	// update show_seats set booked_by=u1 where show_id=s1, ps_id=ps1, status=free
+}
+```
+* Pessimistic locking.
+	* Takes performance hit.
+	* Overhead of maintaining another distributed locking service in case of distributed system
+	Putting a guard against what can go wrong in the beginning itself
+* Optimistic locking.
+	* Do the work and then check if you succeeded.
+Optimistic says lets do the work and then see if we did right work or not?
+
+1 thing is wrongly explained below.
+It says pre insert rows in show_seats table and then update the rows
+But you can have unique constraint on user_id, show_id,ps_id, status
+That will solve our purpose
+2 users can do insert query in show_seats table. One will get success
+Other will get DuplicateKeyException
+Here first write wins
+No locking needed here.
+Atomic instruction thing handled by database here by throwing DuplicateKeyException exception
+
+```java
+public void book(s1, ps1, user) {
+
+	// update show_seats set booked_by=u1, status=booked where show_id=s1, ps_id=ps1, status=free
+	// update show_seats set booked_by=udit, status=booked where show_id=s1, ps_id=ps1, status=free
+	// update show_seats set booked_by=divyansh, status=booked where show_id=s1, ps_id=ps1, status=free
+
+	seat = // Select from show_seats where show_id=s1, ps_id=ps1
+	if (seat.bookedBy != user) {
+		throw NotAvailable();
+	}
+
+
+	v1 = // select seat
+	// update show_seats set booked_by=u1, status=booked where show_id=s1, ps_id=ps1, version=v1
+	// update show_seats set booked_by=udit, status=booked, version=v2 where show_id=s1, ps_id=ps1, version=v1
+	// update show_seats set booked_by=divyansh, status=booked, version=v2 where show_id=s1, ps_id=ps1, version=v1
+
+	seat = // Select from show_seats where show_id=s1, ps_id=ps1
+	if (seat.bookedBy != user) {
+		throw NotAvailable();
+	}
+}
+```
+
+show_seats
+	- theatre_physical_seat_id
+	- show_id
+	- status
+	- booked_by
+	- block_expire_at
+
+```java
+public void block(s1, ps1, user) {
+
+	// update seats blccked for user if already not booked and (not blocked or block time is expired)
+
+	// update show_seats set booked_by=u1, status=blocked, block_expire_at=cur_time+15 mins where show_id=s1, ps_id=ps1, (status!= booked AND (status != blocked or block_expire_at < cur_time))
+}
+
+public void book(s1, ps1, user) {
+
+	// update show_seats set booked_by=u1, status=booked where show_id=s1, ps_id=ps1, (status!= booked AND (status == blocked AND block_expire_at > cur_time AND booked_by=u1))
+
+	check if booking succeeds, good if succeeds, otherwise trigger refund.
+}
+
+```
+
+transaction1 {
+
+}
+
+
+transaction2 {
+
+}
+
+Isolations levels:
+
+* Reads
+	* Read committed/Non repeatable read
+	* Snapshot isolation
+
+	admin panel = total number of seats, free seats and booked seats.
+
+--  100, booked 10, free 90
+
+admin
+	get total seats
+	get free seats
+	get booked seats
+
+udit
+	transaction
+	100
+	90 -> 89
+	- admin 100, 10, 89
+	succeeds 10 -> 11
+	- admin 100, 11, 89
+	abortss 89 -> 90
+	- admin 100, 10, 90
+
+Read committed
+	- No dirty reads
+	100, 10, 90
+	t1 90 -> 89
+	t2 admin 100, 10, 90
+	t1 succeeds 10 -> 11
+	t2 admin 100, 10, 90
+	t1 commits
+	t2 admin 100, 11, 89
+
+Snapshot isloation
+	- No dirty reads
+	100, 10, 90
+	t1 90 -> 89
+	t2 admin 100, 10, 90
+	t1 succeeds 10 -> 11
+	t2 admin 100, 10, 90
+	t1 commits
+	t2 admin 100,10, 90
+	t3 admin2 100, 11, 89
+
+
+* Writes
+	* Serilizable
+		Actual Serial
+		* 2PL.
+			* Readers block writers
+			* Writers block readers
+			* Writers block writes
+			* Readers dont block readers
+
+		row
+
+<!-- tudit
+	select row -> shared lock
+	update set bookedby=udit -> exclusive lock
+ -->
+tnitesh
+	select row -> shared lock
+	update set bookedby=nitesh -> exclusive lock
+
+
+tudit
+	select row -> shared lock
+	update set bookedby=udit -> exclusive lock
+
+tnitesh
+	select row -> shared lock -> bocked
+
+* Expiry of seats.
+
+
+
+🔎 Problems (beyond redundancy)
+
+1. Violation of Normalization (1NF/2NF/3NF)
+
+Movie attributes (movieId, name) are tied to the theatre_id, so they are repeated for every theatre.
+This mixes movie data and theatre screening data in one table.
+
+2. Update Anomaly
+
+If the movie name changes (say typo fix: Animal → Animal!),
+ you must update every row → risk of inconsistency.
+
+3. Insert Anomaly
+
+If you want to insert a new movie (say m3, Fighter) but don’t yet
+ know its theatre → you cannot insert, because theatre_id is mandatory.
+
+4. Delete Anomaly
+
+If you delete the last screening of a movie (m1 at BigCinemas),
+you also lose the movie record itself.
+
+5. Ambiguity / Inconsistency
+
+m2 is also named Animal, same as m1. Without constraints,
+ two different IDs can have same movie name.
+This could cause confusion if multiple movies share the same title or re-releases happen.
+
+6. No Proper Relationship Modeling
+
+You’re mixing entities (Movie, Theatre) with a relationship
+(Movie plays in Theatre) in one table.
+Proper schema should separate them.

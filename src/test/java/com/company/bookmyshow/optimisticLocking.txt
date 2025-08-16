@@ -1,0 +1,97 @@
+Question: it means if we did not have unique constraint, we could
+ not implement optimistic locking based solution in
+ book my show double booking probkem? is there any
+  other way without using unique constraint
+
+If unique constraint nahi hai, then pre insert rows
+And then do update query instead of insert query
+and use extra column like version or status.
+
+MySQL table will have inherent version implemented within it
+So just used status example
+
+  Great question 👌 — you’ve nailed the crux of the BookMyShow double booking problem. Let’s carefully reason this out.
+
+  🔹 Why Unique Constraint is Crucial
+
+  Without a unique constraint, the DB would happily allow two inserts of the
+   same seat for the same show.
+
+  You could check first:
+
+  SELECT * FROM show_seats WHERE show_id = ? AND seat_no = ?;
+
+
+  then insert if none found.
+
+  BUT 🚨 — two users could run the same check at the same time, both find "empty", and both insert.
+
+  Result → double booking.
+
+  That’s why in optimistic concurrency control, the unique constraint (or some equivalent) is the atomic enforcer.
+  It’s the DB’s guarantee that only one of the inserts will succeed.
+
+  🔹 Other Ways (without unique constraint)
+  1. Pessimistic Locking (SELECT … FOR UPDATE)
+
+  Start a transaction.
+
+  Lock the seat row for update:
+
+  SELECT *
+  FROM show_seats
+  WHERE show_id = ? AND seat_no = ?
+  FOR UPDATE;
+
+
+  If row exists → seat already booked.
+
+  If not → insert new booking.
+
+  This blocks the second transaction until the first finishes, preventing double booking.
+  👉 Downside: lock contention under high concurrency.
+
+  2. Version Column (True Optimistic Locking)
+
+  Add a version column:
+
+  ALTER TABLE show_seats ADD version INT DEFAULT 0;
+
+
+  When updating, check version:
+
+  UPDATE show_seats
+  SET user_id = ?, version = version + 1
+  WHERE show_id = ? AND seat_no = ? AND version = ?;
+
+
+  If rows affected = 0, someone else booked it → conflict.
+
+  👉 Works if you model seats as pre-created rows (1 row per seat per show).
+  Without pre-existing rows, you still need uniqueness for inserts.
+
+  3. External Locking (e.g., Redis, ZooKeeper)
+
+  Before booking a seat, acquire a distributed lock (like SETNX in Redis).
+
+  Only one process can hold the lock for a (showId, seatNo) pair.
+
+  Once lock acquired → insert booking.
+
+  Release lock after transaction.
+
+  👉 This is often used in high-scale systems when DB alone isn’t enough.
+
+  ✅ Summary
+
+  Without unique constraint → plain INSERT optimistic strategy won’t work.
+
+  Alternatives:
+
+  Pessimistic Locking (DB-level FOR UPDATE)
+
+  Optimistic Locking with Version Column (needs pre-created seat rows)
+
+  Distributed Locking (Redis/ZooKeeper) (for horizontal scaling)
+
+  So yes — unique constraint is the simplest and most effective way to implement optimistic locking for the BookMyShow double-booking problem, but other techniques exist if you can’t enforce uniqueness.

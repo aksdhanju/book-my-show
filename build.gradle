@@ -1,0 +1,49 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '3.5.4'
+	id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.company.bookmyshow'
+version = '0.0.1-SNAPSHOT'
+description = 'Demo project for Spring Boot'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(21)
+	}
+}
+
+configurations {
+	compileOnly {
+		extendsFrom annotationProcessor
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// Spring Boot JPA
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+	// Database drivers
+	runtimeOnly 'com.mysql:mysql-connector-j'   // for MySQL
+	runtimeOnly 'com.h2database:h2'             // for in-memory H2
+
+	// Lombok
+	compileOnly 'org.projectlombok:lombok'
+	annotationProcessor 'org.projectlombok:lombok'
+
+	// Spring Boot Web (if you need controllers/APIs)
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+
+	// Testing
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
